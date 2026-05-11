@@ -1,0 +1,7 @@
+{
+    "MAX_BROWSERS": 5,
+    "HOST": "0.0.0.0",
+    "PORT": 8000,
+    "PER_DOMAIN_THROTTLE_SECONDS": 1.0,
+    "BROWSER_OP_TIMEOUT": 60
+}
