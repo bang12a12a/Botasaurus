@@ -1,0 +1,27 @@
+# Byte-compiled / optimized / cache
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Virtual environments
+.venv/
+venv/
+env/
+ENV/
+.env
+
+# PyInstaller build artifacts
+build/
+dist/
+*.manifest
+
+# Logs / temp (runtime output)
+*.log
+*.tmp
+logs/
+logs_*/
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.idea/

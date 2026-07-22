@@ -8,7 +8,6 @@ FastAPI service sử dụng [Botasaurus](https://github.com/omkarcloud/botasauru
 |--------|------|--------|
 | `POST` | `/download` | Tải file từ bất kỳ URL (kể cả S3 inline-only) |
 | `POST` | `/json` | Lấy JSON từ URL (bypass Cloudflare nếu cần) |
-| `POST` | `/screenshot-pdf` | Chụp full-page và xuất PDF |
 | `GET`  | `/health` | Health check |
 | `GET`  | `/docs` | Swagger UI |
 
@@ -39,14 +38,6 @@ curl -X POST http://localhost:8000/json \
   -d '{"url": "https://api.example.com/data.json"}'
 ```
 
-### Screenshot → PDF
-```bash
-curl -X POST http://localhost:8000/screenshot-pdf \
-  -H "Content-Type: application/json" \
-  -d '{"url": "https://example.com"}' \
-  --output page.pdf
-```
-
 ## Cài đặt & chạy
 
 ```bash
@@ -62,7 +53,6 @@ uvicorn main:app --host 0.0.0.0 --port 8000 --reload
 |---|---|---|
 | `/download` | 10 req/min | 1 req / 2 giây |
 | `/json` | 20 req/min | 1 req / 2 giây |
-| `/screenshot-pdf` | 5 req/min | 1 req / 2 giây |
 
 ## Chiến lược bypass Cloudflare
 
@@ -78,7 +68,7 @@ uvicorn main:app --host 0.0.0.0 --port 8000 --reload
 botasaurus/
 ├── main.py           # FastAPI app
 ├── browser_pool.py   # Quản lý 1 Botasaurus browser instance
-├── scraper.py        # Logic: download / json / pdf
+├── scraper.py        # Logic: download / json
 ├── rate_limiter.py   # Domain throttler (outbound)
 ├── models.py         # Pydantic models
 ├── utils.py          # MIME detection, filename extraction

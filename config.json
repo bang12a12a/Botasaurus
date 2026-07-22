@@ -3,5 +3,14 @@
     "HOST": "0.0.0.0",
     "PORT": 8000,
     "PER_DOMAIN_THROTTLE_SECONDS": 1.0,
-    "BROWSER_OP_TIMEOUT": 60
+    "BROWSER_OP_TIMEOUT": 60,
+    "LOG_DIR": "C:/Websites/Hrm/Data/BotasaurusLogs",
+    "OFFICE_VIEWER": "https://view.officeapps.live.com/op/embed.aspx?src={url}",
+    "VIEWERS": [
+        {"match": "ext:doc,docx,xls,xlsx,ppt,pptx,odt,ods,odp,rtf", "url": "https://view.officeapps.live.com/op/embed.aspx?src={url}"},
+        {"match": "mime:msword,wordprocessingml,ms-excel,spreadsheetml,ms-powerpoint,presentationml,opendocument,application/rtf", "url": "https://view.officeapps.live.com/op/embed.aspx?src={url}"},
+        {"match": "ext:pdf,png,jpg,jpeg,webp,gif,bmp,svg,txt,htm,html", "url": "{url}"},
+        {"match": "mime:application/pdf,image/", "url": "{url}"},
+        {"match": "*", "url": "https://docs.google.com/gview?embedded=true&url={url}"}
+    ]
 }

@@ -5,7 +5,6 @@ Endpoints
 ---------
 POST /download        Download a file (including S3 inline-only links).
 POST /json            Fetch JSON from a URL, bypassing Cloudflare if needed.
-POST /screenshot-pdf  Render a full-page screenshot and export as PDF.
 
 Outbound throttling per target domain is handled in rate_limiter.py.
 """
@@ -20,27 +19,25 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from models import ScrapeRequest
 from scraper import Scraper
 
-from config import HOST, PORT
+from config import HOST, PORT, LOG_DIR
+from log_setup import setup_logging
 
-logging.basicConfig(
-    level=logging.INFO,
-    format="%(asctime)s [%(levelname)s] %(name)s — %(message)s",
-)
+setup_logging(LOG_DIR)
 logger = logging.getLogger(__name__)
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    logger.info("=== Botasaurus scraping service starting ===")
+    logger.info("=== SERVICE STARTED — listening on %s:%s ===", HOST, PORT)
     app.state.scraper = Scraper()
     yield
-    logger.info("=== Shutting down ===")
+    logger.info("=== SERVICE STOPPED ===")
     app.state.scraper.close()
 
 
 app = FastAPI(
     title="Botasaurus Scraping API",
-    description="Cloudflare-bypass web scraping service.\n\nEndpoints: `/download`, `/json`, `/screenshot-pdf`.",
+    description="Cloudflare-bypass web scraping service.\n\nEndpoints: `/download`, `/json`.",
     version="1.0.0",
     lifespan=lifespan,
 )
@@ -73,9 +70,10 @@ async def download_file(request: Request, body: ScrapeRequest):
     try:
         content, mime, filename = await scraper.download_file(str(body.url), timeout=body.timeout)
     except ValueError as exc:
+        logger.error("=== DOWNLOAD FAILED (invalid) === url=%s : %s", body.url, exc)
         raise HTTPException(status_code=422, detail=str(exc))
     except Exception as exc:
-        logger.error("[/download] failed for %s: %s", body.url, exc, exc_info=True)
+        logger.error("=== DOWNLOAD FAILED === url=%s : %s", body.url, exc, exc_info=True)
         raise HTTPException(status_code=500, detail=str(exc))
 
     return StreamingResponse(
@@ -101,21 +99,6 @@ async def get_json(request: Request, body: ScrapeRequest):
 
     return {"url": str(body.url), "status": "ok", "data": data}
 
-
-@app.post("/screenshot-pdf", tags=["scraping"], summary="Render full page as PDF")
-async def screenshot_pdf(request: Request, body: ScrapeRequest):
-    scraper: Scraper = request.app.state.scraper
-    try:
-        pdf_bytes = await scraper.screenshot_to_pdf(str(body.url), timeout=body.timeout)
-    except Exception as exc:
-        logger.error("[/screenshot-pdf] failed for %s: %s", body.url, exc, exc_info=True)
-        raise HTTPException(status_code=500, detail=str(exc))
-
-    return StreamingResponse(
-        io.BytesIO(pdf_bytes),
-        media_type="application/pdf",
-        headers={"Content-Disposition": 'attachment; filename="page.pdf"'},
-    )
 
 if __name__ == "__main__":
     import uvicorn

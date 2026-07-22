@@ -3,9 +3,15 @@ from PyInstaller.utils.hooks import collect_all
 
 datas = []
 binaries = []
-hiddenimports = ['uvicorn', 'fastapi']
-tmp_ret = collect_all('curl_cffi')
-datas += tmp_ret[0]; binaries += tmp_ret[1]; hiddenimports += tmp_ret[2]
+hiddenimports = ['fastapi']
+
+# Gom đầy đủ data-files + submodules cho các thư viện phức tạp (botasaurus điều khiển
+# Chrome, fpdf2 có font, curl_cffi có binary TLS, …) để exe chạy độc lập trên máy khác.
+for _pkg in ('uvicorn', 'curl_cffi', 'botasaurus', 'botasaurus_driver', 'fpdf', 'filetype', 'pypdf'):
+    _d, _b, _h = collect_all(_pkg)
+    datas += _d
+    binaries += _b
+    hiddenimports += _h
 
 
 a = Analysis(
@@ -26,20 +32,27 @@ pyz = PYZ(a.pure)
 exe = EXE(
     pyz,
     a.scripts,
-    a.binaries,
-    a.datas,
     [],
+    exclude_binaries=True,
     name='main',
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,
-    upx=True,
-    upx_exclude=[],
-    runtime_tmpdir=None,
+    upx=False,
     console=True,
     disable_windowed_traceback=False,
     argv_emulation=False,
     target_arch=None,
     codesign_identity=None,
     entitlements_file=None,
+)
+
+coll = COLLECT(
+    exe,
+    a.binaries,
+    a.datas,
+    strip=False,
+    upx=False,
+    upx_exclude=[],
+    name='main',
 )
