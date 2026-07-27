@@ -648,8 +648,12 @@ class Scraper:
         Everything else is rendered through its matching viewer (see the VIEWERS registry).
 
         Pass pre-fetched (content, mime, filename) to avoid downloading the file twice."""
-        name = (filename or _strip_fragment(file_url)).lower()
-        looks_docx = name.endswith(".docx") or (mime and "wordprocessingml" in (mime or ""))
+        name = (filename or "").lower()
+        looks_docx = (
+            name.endswith(".docx")
+            or _url_ext(file_url) == "docx"
+            or (mime and "wordprocessingml" in (mime or ""))
+        )
         if looks_docx:
             if content is None:
                 try:
