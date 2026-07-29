@@ -13,6 +13,7 @@ Strategy
 
 import asyncio
 import base64
+import io
 import json
 import logging
 import mimetypes
@@ -26,6 +27,10 @@ from typing import Tuple
 from urllib.parse import urlparse, quote
 
 import httpx
+from docx import Document
+from docx.oxml.ns import qn
+from docx.table import Table
+from docx.text.paragraph import Paragraph
 
 try:
     from curl_cffi.requests import AsyncSession  # Chrome TLS + HTTP/2 fingerprint
@@ -74,8 +79,11 @@ _A4_HEIGHT_IN = 11.69  # ~297 mm — fixed A4 height so Chrome paginates into re
 _MARGIN_IN    = 0.4    # uniform PDF margin
 
 # Unicode TTF (Vietnamese-capable) for the lightweight docx→text PDF. Windows ships arial;
-# on Linux/Docker change this to a Unicode font present on that host.
+# on Linux/Docker change these to a Unicode font family present on that host.
 _PDF_FONT = r"C:\Windows\Fonts\arial.ttf"
+_PDF_FONT_BOLD = r"C:\Windows\Fonts\arialbd.ttf"
+_PDF_FONT_ITALIC = r"C:\Windows\Fonts\ariali.ttf"
+_PDF_FONT_BOLD_ITALIC = r"C:\Windows\Fonts\arialbi.ttf"
 
 # curl_cffi impersonation target — matches TLS/H2 fingerprint of this Chrome build
 _IMPERSONATE = "chrome124"
@@ -466,7 +474,10 @@ def _docx_extract_text(content: bytes) -> str:
 
 def _text_to_pdf(text: str) -> bytes:
     """Render plain text to a simple A4 PDF with a Unicode (Vietnamese-capable) font.
-    Ugly but carries a real text layer — perfect for Gemini OCR and very cheap to make."""
+    Ugly but carries a real text layer — perfect for Gemini OCR and very cheap to make.
+    Fallback renderer, used only when the structured (python-docx) path in _docx_to_pdf
+    fails — e.g. a malformed .docx that the stricter python-docx parser rejects but the
+    tolerant raw-XML _docx_extract_text can still read."""
     from fpdf import FPDF
 
     pdf = FPDF(format="A4")
@@ -477,15 +488,112 @@ def _text_to_pdf(text: str) -> bytes:
     width = pdf.epw  # effective page width (inside margins)
     for line in text.split("\n"):
         if line.strip():
-            pdf.multi_cell(width, 6, line)
+            pdf.multi_cell(width, 6, line, new_x="LMARGIN", new_y="NEXT")
         else:
             pdf.ln(6)
     return bytes(pdf.output())
 
 
+def _paragraph_to_markdown(para) -> str:
+    """A docx paragraph's runs, wrapped in fpdf2 markdown markers (**bold**, __italic__) so
+    _blocks_to_pdf can render inline emphasis without per-run font switching.
+
+    Consecutive runs that share the same bold/italic state are merged into one span BEFORE
+    wrapping, then wrapped once. Wrapping each run separately would place a closing marker
+    immediately next to the following run's opening marker (`**a****b**`) — fpdf2's markdown
+    parser doesn't treat that as two adjacent bold spans, so it prints literal asterisks."""
+    groups = []  # (bold, italic, text)
+    for run in para.runs:
+        if not run.text:
+            continue
+        style = (bool(run.bold), bool(run.italic))
+        if groups and groups[-1][:2] == style:
+            bold, italic, prev_text = groups[-1]
+            groups[-1] = (bold, italic, prev_text + run.text)
+        else:
+            groups.append((style[0], style[1], run.text))
+
+    parts = []
+    for bold, italic, text in groups:
+        if italic:
+            text = f"__{text}__"
+        if bold:
+            text = f"**{text}**"
+        parts.append(text)
+    return "".join(parts).strip()
+
+
+def _docx_extract_blocks(content: bytes) -> list:
+    """Extract a .docx in document order as a list of blocks:
+      ("p", markdown_text)      — a paragraph, bold/italic runs wrapped in markdown markers
+      ("tbl", rows)             — rows: list[list[str]], one real table (CV templates are
+                                  usually table-based layout, not flowing paragraphs)
+
+    Uses python-docx (structure-aware) instead of raw XML so bold/italic emphasis and table
+    grids survive — the old flat-text extraction reads the same text but flattens tables
+    into disconnected lines and drops all emphasis."""
+    doc = Document(io.BytesIO(content))
+    blocks = []
+    for child in doc.element.body.iterchildren():
+        if child.tag == qn("w:p"):
+            para = Paragraph(child, doc)
+            text = _paragraph_to_markdown(para)
+            if text:
+                blocks.append(("p", text))
+        elif child.tag == qn("w:tbl"):
+            table = Table(child, doc)
+            rows = []
+            for row in table.rows:
+                cells, prev_tc = [], None
+                for cell in row.cells:
+                    if cell._tc is prev_tc:
+                        cells.append("")
+                    else:
+                        cells.append(cell.text.strip())
+                    prev_tc = cell._tc
+                if any(cells):
+                    rows.append(cells)
+            if rows:
+                blocks.append(("tbl", rows))
+    return blocks
+
+
+def _blocks_to_pdf(blocks: list) -> bytes:
+    """Render extracted docx blocks to an A4 PDF: paragraphs as wrapped text (with
+    bold/italic preserved via markdown), tables as real grids (fpdf2 Table) instead of
+    flattened lines. Still no images — that's the one thing this route can't recover."""
+    from fpdf import FPDF
+
+    pdf = FPDF(format="A4")
+    pdf.set_auto_page_break(auto=True, margin=15)
+    pdf.add_page()
+    pdf.add_font("cv", "", _PDF_FONT)
+    pdf.add_font("cv", "B", _PDF_FONT_BOLD)
+    pdf.add_font("cv", "I", _PDF_FONT_ITALIC)
+    pdf.add_font("cv", "BI", _PDF_FONT_BOLD_ITALIC)
+    pdf.set_font("cv", size=11)
+    width = pdf.epw
+    for kind, value in blocks:
+        if kind == "p":
+            pdf.multi_cell(width, 6, value, new_x="LMARGIN", new_y="NEXT", markdown=True)
+        else:
+            with pdf.table(text_align="LEFT", first_row_as_headings=False) as table:
+                for row_cells in value:
+                    row = table.row()
+                    for cell_text in row_cells:
+                        row.cell(cell_text)
+            pdf.ln(2)
+    return bytes(pdf.output())
+
+
 def _docx_to_pdf(content: bytes) -> bytes:
-    """Lightweight docx → text-only PDF (pure Python). Scales to hundreds of concurrent
-    conversions without spawning heavy processes (no LibreOffice, no browser)."""
+    try:
+        blocks = _docx_extract_blocks(content)
+        if blocks:
+            return _blocks_to_pdf(blocks)
+    except Exception as exc:
+        logger.warning("[download] structured docx extraction failed (%s) — flat-text fallback", exc)
+
     text = _docx_extract_text(content)
     if not text.strip():
         raise ValueError("no text extracted from docx")
