@@ -10,15 +10,10 @@ Dùng trực tiếp bằng python (dev, cần chạy cmd/PowerShell với quyề
     python windows_service.py stop
     python windows_service.py remove
 
-Dùng bản đóng gói PyInstaller (xem windows_service.spec) — sau khi build,
-dist/BotasaurusService/BotasaurusService.exe TỰ hiểu SCM nên quản lý y hệt HRM:
-    sc.exe create BotasaurusService binPath= "C:\\Services\\BotasaurusService\\BotasaurusService.exe" start= auto DisplayName= "Botasaurus Scraping API"
-    sc.exe description BotasaurusService "FastAPI service bypass Cloudflare cho HRM (download/json)."
-    sc.exe failure BotasaurusService reset= 86400 actions= restart/5000/restart/5000/restart/5000
-    sc.exe start BotasaurusService
-
-Nhớ copy config.json vào cùng thư mục với exe trước khi start (giống cách
-appsettings.json luôn nằm cạnh .exe publish của HRM).
+Dùng bản đóng gói PyInstaller (xem windows_service.spec) — bản thân
+dist/BotasaurusService/BotasaurusService.exe TỰ hiểu SCM nên quản lý y hệt HRM.
+config.json đã được windows_service.spec copy vào dist\BotasaurusService, deploy.bat
+copy tiếp sang C:\Services\BotasaurusService cùng exe
 """
 
 import os
